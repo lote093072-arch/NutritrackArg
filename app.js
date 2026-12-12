@@ -1,0 +1,69 @@
+const $=id=>document.getElementById(id);
+const today=()=>new Date().toISOString().slice(0,10);
+const DB_NAME='nutritrack-ar', DB_VERSION=1;
+let db, selectedFood=null, pending=[], selectedDay=today(), goal=2700;
+const foods=[
+['Pechuga de pollo cocida','Genérico',165,31,0,3.6,'g'],['Pollo cocido (muslo sin piel)','Genérico',209,26,0,11,'g'],['Arroz blanco cocido','Genérico',130,2.7,28,0.3,'g'],['Arroz blanco crudo','Genérico',365,7.1,80,0.7,'g'],['Huevo entero','Genérico',143,12.6,0.7,9.5,'g'],['Huevo chico','Genérico',125,11,0.6,8.3,'g'],['Milanesa de carne cocida','Preparación genérica',260,24,15,12,'g'],['Milanesa de pollo cocida','Preparación genérica',240,25,14,9,'g'],['Papa hervida','Genérico',87,1.9,20,0.1,'g'],['Banana','Genérico',89,1.1,22.8,0.3,'g'],['Leche entera','Genérico',61,3.2,4.8,3.3,'ml'],['Leche descremada','Genérico',35,3.4,5,0.1,'ml'],['Pan lactal blanco','Genérico',265,8.5,49,3.2,'g'],['Avena arrollada','Genérico',389,16.9,66.3,6.9,'g'],['Yogur natural entero','Genérico',61,3.5,4.7,3.3,'g'],['Aceite','Genérico',884,0,0,100,'ml'],['Mantequilla de maní','Genérico',588,25,20,50,'g'],['Queso cremoso','Genérico',300,20,2,24,'g'],['Carne vacuna magra cocida','Genérico',217,26,0,12,'g'],['Fideos cocidos','Genérico',158,5.8,30.9,0.9,'g'],['Tomate','Genérico',18,0.9,3.9,0.2,'g'],['Manzana','Genérico',52,0.3,13.8,0.2,'g'],['Galletitas de agua','Genérico',430,10,72,11,'g'],['Dulce de leche','Genérico',315,6,56,7,'g'],['Café solo','Genérico',2,0.1,0,0,'ml'],['Azúcar','Genérico',387,0,100,0,'g'],
+['Leche entera clásica','La Serenísima',61,3.2,4.8,3.3,'ml'],['Yogur firme natural','La Serenísima',95,3.2,14,2.8,'g'],['Queso port salut','Tregar',270,19,2,21,'g'],['Arroz largo fino','Gallo',350,7,78,1,'g'],['Dulce de leche clásico','La Serenísima',315,6,56,7,'g'],['Pan lactal clásico','Fargo',265,8.5,49,3.2,'g'],['Galletitas Chocolinas','Bagley',470,6,68,20,'g'],['Salchichas','Paladini',250,11,3,21,'g'],['Atún al natural escurrido','Genérico',116,25.5,0,0.8,'g']
+].map((a,i)=>({id:'f'+i,name:a[0],brand:a[1],kcal:a[2],p:a[3],c:a[4],f:a[5],unit:a[6],source:'base orientativa'}));
+function openDB(){return new Promise((res,rej)=>{let r=indexedDB.open(DB_NAME,DB_VERSION);r.onupgradeneeded=()=>{let d=r.result;d.createObjectStore('entries',{keyPath:'id',autoIncrement:true});d.createObjectStore('custom',{keyPath:'id',autoIncrement:true});d.createObjectStore('settings',{keyPath:'key'});};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function tx(store,mode='readonly'){return db.transaction(store,mode).objectStore(store)}
+function all(store){return new Promise((res,rej)=>{let r=tx(store).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function add(store,obj){return new Promise((res,rej)=>{let r=tx(store,'readwrite').add(obj);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function del(store,id){return new Promise(res=>{let r=tx(store,'readwrite').delete(id);r.onsuccess=()=>res()})}
+function put(store,obj){return new Promise(res=>{let r=tx(store,'readwrite').put(obj);r.onsuccess=()=>res()})}
+function nutrient(food,grams){let n=grams/100;return {kcal:food.kcal*n,p:food.p*n,c:food.c*n,f:food.f*n}}
+function fmt(n){return Math.round(n*10)/10}
+function addBubble(text,who){let d=document.createElement('div');d.className='bubble '+who;d.textContent=text;$('chat').append(d);$('chat').scrollTop=$('chat').scrollHeight}
+function normalize(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[.,]/g,' ').replace(/\s+/g,' ').trim()}
+function findFood(name,list){let q=normalize(name);return list.find(f=>normalize(f.name)===q)||list.find(f=>normalize(f.name).includes(q)||q.includes(normalize(f.name)))}
+function parseMessage(raw,list){
+ let s=normalize(raw), found=[], unmatched=[];
+ // Parse quantities: 180 g pollo, 2 milanesas, tres huevos, 200g arroz.
+ const qtyWords={'un':1,'una':1,'uno':1,'dos':2,'tres':3,'cuatro':4,'cinco':5,'seis':6,'siete':7,'ocho':8,'nueve':9,'diez':10,'medio':0.5,'media':0.5};
+ const aliases=[
+  {re:/pollo|pechuga/,name:'Pechuga de pollo cocida',unit:100},
+  {re:/arroz/,name:/crudo/.test(s)?'Arroz blanco crudo':'Arroz blanco cocido',unit:150},
+  {re:/milanesa(s)? de pollo/,name:'Milanesa de pollo cocida',unit:140},
+  {re:/milanesa(s)?/,name:'Milanesa de carne cocida',unit:150},
+  {re:/huevo(s)?/,name:'Huevo entero',unit:50},
+  {re:/banana/,name:'Banana',unit:120},
+  {re:/papa/,name:'Papa hervida',unit:180},
+  {re:/leche/,name:'Leche entera',unit:200},
+  {re:/pan lactal|tostada|pan\b/,name:'Pan lactal blanco',unit:30},
+  {re:/avena/,name:'Avena arrollada',unit:40},
+  {re:/carne vacuna|carne/,name:'Carne vacuna magra cocida',unit:150},
+  {re:/fideos|pasta/,name:'Fideos cocidos',unit:180},
+  {re:/cafe|cafe con leche/,name:'Café solo',unit:200}
+ ];
+ // Explicit gram chunks; identify nearby food phrase.
+ const gramRe=/(\d+(?:\s+\d+\/\d+)?|\d+[.,]\d+)\s*(g|gr|gramos|kg|ml)\s*(?:de\s+)?([a-zñ ]{2,35})/g; let m, consumed=[];
+ while((m=gramRe.exec(s))){let q=parseFloat(m[1].replace(',','.'));if(m[2]==='kg')q*=1000;let phrase=m[3].trim();let f=findFood(phrase,list)||aliases.map(a=>({a,f:list.find(x=>x.name===a.name)})).find(x=>x.f&&x.a.re.test(phrase))?.f;if(f){found.push({food:f,grams:q,meal:'Almuerzo'});consumed.push(m.index)}}
+ for(let a of aliases){if(found.some(x=>x.food.name===a.name))continue;if(a.re.test(s)){let f=list.find(x=>x.name===a.name);if(!f)continue;let before=s.slice(0,s.search(a.re)).trim().split(' ').pop();let qty=qtyWords[before]||(/(\d+)\s*$/.exec(s.slice(0,s.search(a.re)))||[])[1]*1||1;
+ let grams=qty*a.unit; if(a.name==='Huevo entero')grams=qty*50;
+ found.push({food:f,grams,meal:'Almuerzo'});}}
+ // Explicit "dos milanesas" etc adjust default quantities
+ if(/milanesa/.test(s)&&!gramRe.test(s)){let n=qtyWords[s.match(/(un|una|dos|tres|cuatro|cinco)\s+milanesa/)?.[1]]||Number(s.match(/(\d+)\s+milanesa/)?.[1])||1;let item=found.find(x=>x.food.name.includes('Milanesa'));if(item)item.grams=n*150}
+ if(/cafe con leche/.test(s)){found=found.filter(x=>x.food.name!=='Café solo');let milk=list.find(x=>x.name==='Leche entera');found.push({food:milk,grams:150,meal:'Merienda',note:'café con leche estimado; leche 150 ml'})}
+ if(/desayun|almorz|meriend|cen/.test(s)){let meal=/desayun/.test(s)?'Desayuno':/meriend/.test(s)?'Merienda':/cen/.test(s)?'Cena':'Almuerzo';found.forEach(x=>x.meal=meal)}
+ return {found,unmatched:found.length?[]:[raw]}
+}
+function renderReview(items){$('reviewItems').innerHTML='';items.forEach((it,i)=>{let d=document.createElement('div');d.className='reviewitem';d.innerHTML=`<div><b></b><small></small></div><input type="number" min="1" step="1"><button class="del" type="button">×</button>`;d.querySelector('b').textContent=it.food.name;d.querySelector('small').textContent=`${it.food.brand} · ${fmt(it.food.kcal)} kcal/100g`;d.querySelector('input').value=Math.round(it.grams);d.querySelector('input').oninput=e=>items[i].grams=Math.max(1,Number(e.target.value)||1);d.querySelector('.del').onclick=()=>{items.splice(i,1);renderReview(items)};$('reviewItems').append(d)})}
+$('chatForm').onsubmit=async e=>{e.preventDefault();let raw=$('message').value.trim();if(!raw)return;addBubble(raw,'user');$('message').value='';let list=[...foods,...await all('custom')];let parsed=parseMessage(raw,list);pending=parsed.found;if(!pending.length){addBubble('No pude identificar con suficiente seguridad un alimento y una cantidad. Usá “Buscar alimentos” para elegirlo manualmente. No guardé nada.','bot');return}
+ addBubble('Interpreté '+pending.map(x=>`${x.food.name}: ${Math.round(x.grams)} g`).join('; ')+'. Revisá los gramos antes de guardar.','bot');renderReview(pending);$('reviewDialog').showModal()};
+$('confirmSave').onclick=async e=>{e.preventDefault();for(let it of pending){await add('entries',{date:selectedDay,meal:it.meal||'Almuerzo',foodId:it.food.id,name:it.food.name,brand:it.food.brand,grams:it.grams,...nutrient(it.food,it.grams)})} $('reviewDialog').close();addBubble('Registro guardado. Podés editarlo o eliminarlo desde el diario.','bot');render()};
+async function render(){let entries=(await all('entries')).filter(x=>x.date===selectedDay);let sums=entries.reduce((a,x)=>{a.kcal+=x.kcal;a.p+=x.p;a.c+=x.c;a.f+=x.f;return a},{kcal:0,p:0,c:0,f:0});$('kcal').textContent=Math.round(sums.kcal);$('protein').textContent=fmt(sums.p)+' g';$('carbs').textContent=fmt(sums.c)+' g';$('fats').textContent=fmt(sums.f)+' g';$('goalText').textContent=goal;$('calProgress').style.width=Math.min(100,sums.kcal/goal*100)+'%';$('pPct').textContent=Math.round(sums.p*4/goal*100)+'%';$('cPct').textContent=Math.round(sums.c*4/goal*100)+'%';$('fPct').textContent=Math.round(sums.f*9/goal*100)+'%';$('dateTitle').textContent=selectedDay===today()?'Hoy':new Date(selectedDay+'T12:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'});$('dayPicker').value=selectedDay;
+ $('mealList').innerHTML='';let groups=['Desayuno','Almuerzo','Merienda','Cena','Colación'];groups.forEach(meal=>{let arr=entries.filter(x=>x.meal===meal);let box=document.createElement('div');box.className='mealgroup';let head=document.createElement('div');head.className='mealhead';head.innerHTML=`<span>${meal}</span><span>${Math.round(arr.reduce((a,x)=>a+x.kcal,0))} kcal</span>`;box.append(head);arr.forEach(x=>{let row=document.createElement('div');row.className='foodrow';let left=document.createElement('div');left.innerHTML=`<b></b><small></small>`;left.querySelector('b').textContent=x.name;left.querySelector('small').textContent=`${Math.round(x.grams)} g · P ${fmt(x.p)} / C ${fmt(x.c)} / G ${fmt(x.f)} g`;let right=document.createElement('div');right.innerHTML=`<b>${Math.round(x.kcal)} kcal</b> <button class="del">×</button>`;right.querySelector('button').onclick=async()=>{await del('entries',x.id);render()};row.append(left,right);box.append(row)});if(arr.length||meal==='Desayuno'||meal==='Almuerzo'||meal==='Merienda'||meal==='Cena')$('mealList').append(box)})}
+$('dayPicker').onchange=e=>{selectedDay=e.target.value||today();render()};
+$('goalEdit').onclick=()=>{let v=prompt('Objetivo diario de calorías',goal);if(v&&Number(v)>0){goal=Number(v);localStorage.setItem('ntgoal',goal);render()}};
+$('addFood').onclick=$('searchBtn').onclick=()=>{openFoodDialog()};
+function openFoodDialog(){$('foodSearch').value='';showFoods('');$('foodDialog').showModal()}
+function showFoods(q){let list=[...foods];all('custom').then(custom=>{list.push(...custom);let filtered=list.filter(f=>!q||normalize(f.name+' '+f.brand).includes(normalize(q))).slice(0,40);$('foodResults').innerHTML='';filtered.forEach(f=>{let d=document.createElement('div');d.className='result';let t=document.createElement('div');t.innerHTML='<b></b><small></small>';t.querySelector('b').textContent=f.name;t.querySelector('small').textContent=`${f.brand} · ${f.kcal} kcal · P ${f.p}g C ${f.c}g G ${f.f}g /100g`;let b=document.createElement('button');b.textContent='Elegir';b.onclick=()=>{selectedFood=f;$('foodDialog').close();$('portionName').textContent=f.name;$('portionGrams').value=100;$('portionDialog').showModal()};d.append(t,b);$('foodResults').append(d)})})}
+$('foodSearch').oninput=e=>showFoods(e.target.value);
+$('portionAdd').onclick=async e=>{e.preventDefault();let grams=Number($('portionGrams').value);if(!selectedFood||grams<=0)return;await add('entries',{date:selectedDay,meal:$('mealType').value,foodId:selectedFood.id,name:selectedFood.name,brand:selectedFood.brand,grams,...nutrient(selectedFood,grams)});$('portionDialog').close();render()};
+$('saveCustom').onclick=async()=>{let name=$('customName').value.trim(),vals=['customKcal','customP','customC','customF'].map(id=>Number($(id).value));if(!name||vals.some(v=>!Number.isFinite(v)||v<0)){alert('Completá nombre y valores nutricionales válidos por 100 g.');return}await add('custom',{name,brand:'Personalizado',kcal:vals[0],p:vals[1],c:vals[2],f:vals[3],unit:'g'});['customName','customKcal','customP','customC','customF'].forEach(id=>$(id).value='');showFoods($('foodSearch').value)};
+$('historyBtn').onclick=async()=>{let es=await all('entries'),days=[...new Set(es.map(x=>x.date))].sort().reverse();$('historyContent').innerHTML='';days.forEach(day=>{let a=es.filter(x=>x.date===day);let d=document.createElement('div');d.className='historyday';d.innerHTML=`<b>${day}</b><span style="float:right">${Math.round(a.reduce((s,x)=>s+x.kcal,0))} kcal</span>`;d.onclick=()=>{selectedDay=day;$('historyDialog').close();render()};$('historyContent').append(d)});$('historyDialog').showModal()};
+$('backupBtn').onclick=async()=>{let data={version:1,entries:await all('entries'),custom:await all('custom'),goal};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nutritrack-copia-'+today()+'.json';a.click();URL.revokeObjectURL(a.href)};
+$('restoreBtn').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!Array.isArray(d.entries)||!Array.isArray(d.custom))throw Error();for(let x of d.entries){delete x.id;await add('entries',x)}for(let x of d.custom){delete x.id;await add('custom',x)}if(d.goal)goal=d.goal;localStorage.setItem('ntgoal',goal);await render();alert('Copia importada.')}catch{alert('Archivo de copia inválido.')}};
+(async()=>{db=await openDB();goal=Number(localStorage.getItem('ntgoal'))||2700;await render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});})();
+let installPrompt;$('installBtn').onclick=async()=>{if(installPrompt){installPrompt.prompt();installPrompt=null}};window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('installBtn').hidden=false});

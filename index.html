@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b17"><meta name="description" content="Diario nutricional gratis, offline y pensado para Argentina">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<title>NutriTrack</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="brand"><span class="logo">N</span><div><b>NutriTrack</b><small>Nutrición simple, datos claros</small></div></div><button id="installBtn" class="ghost" hidden>Instalar</button></header>
+<main>
+<section class="datebar"><div><small>DIARIO</small><h1 id="dateTitle">Hoy</h1></div><input type="date" id="dayPicker"></section>
+<section class="summary card">
+ <div class="calhead"><div><small>CALORÍAS CONSUMIDAS</small><div class="big"><strong id="kcal">0</strong><span>kcal</span></div></div><div class="goal"><small>Objetivo</small><b><span id="goalText">2700</span> kcal</b><button id="goalEdit" class="link">Editar</button></div></div>
+ <div class="progress"><i id="calProgress"></i></div>
+ <div class="macros">
+  <div><span class="dot protein"></span><small>Proteínas</small><b id="protein">0 g</b><em id="pPct">0%</em></div>
+  <div><span class="dot carbs"></span><small>Carbos</small><b id="carbs">0 g</b><em id="cPct">0%</em></div>
+  <div><span class="dot fats"></span><small>Grasas</small><b id="fats">0 g</b><em id="fPct">0%</em></div>
+ </div>
+</section>
+<section class="card chatcard">
+ <div class="sectionhead"><div><h2>Asistente nutricional</h2><small>Escribí como hablás. Revisá antes de guardar.</small></div><span class="offline"><i></i> Local</span></div>
+ <div id="chat" class="chat"><div class="bubble bot">Ejemplos: “Comí 180 g de pollo cocido y 200 g de arroz”. También podés agregar, quitar o corregir alimentos.</div></div>
+ <form id="chatForm"><textarea id="message" rows="2" placeholder="¿Qué comiste? Ej: dos huevos y una tostada..." required></textarea><button class="send" type="submit" aria-label="Analizar">↑</button></form>
+ <div class="hint">La interpretación y los cálculos básicos funcionan sin Internet. Los resultados estimados se pueden corregir.</div>
+</section>
+<section class="meals">
+ <div class="sectionhead"><h2>Comidas del día</h2><button id="addFood" class="link">+ Agregar alimento</button></div>
+ <div id="mealList"></div>
+</section>
+<section class="card tools">
+ <h2>Herramientas</h2><div class="toolgrid">
+ <button id="searchBtn">⌕ <span>Buscar alimentos</span></button><button id="historyBtn">▦ <span>Historial</span></button>
+ <button id="backupBtn">⇩ <span>Exportar copia</span></button><button id="restoreBtn">⇧ <span>Importar copia</span></button>
+ </div><input id="restoreFile" type="file" accept="application/json" hidden>
+</section>
+<footer>NutriTrack · Gratis · Tus datos quedan en este dispositivo.</footer>
+</main>
+<dialog id="reviewDialog"><form method="dialog" class="dialogbody"><div class="sectionhead"><div><h2>Revisá la interpretación</h2><small>Corregí cantidades o eliminá elementos antes de guardar.</small></div><button class="x" value="cancel">×</button></div><div id="reviewItems"></div><div class="dialogactions"><button value="cancel" class="secondary">Cancelar</button><button id="confirmSave" value="default" class="primary">Guardar registro</button></div></form></dialog>
+<dialog id="foodDialog"><form method="dialog" class="dialogbody"><div class="sectionhead"><h2 id="foodDialogTitle">Agregar alimento</h2><button class="x" value="cancel">×</button></div><input id="foodSearch" placeholder="Buscar alimento o marca argentina"><div id="foodResults" class="results"></div><div class="customform"><h3>Crear alimento personalizado</h3><div class="fields"><input id="customName" placeholder="Nombre"><input id="customKcal" type="number" placeholder="kcal / 100 g"><input id="customP" type="number" placeholder="Proteína"><input id="customC" type="number" placeholder="Carbohidratos"><input id="customF" type="number" placeholder="Grasas"></div><button id="saveCustom" class="secondary" type="button">Guardar alimento</button></div></form></dialog>
+<dialog id="portionDialog"><form method="dialog" class="dialogbody"><div class="sectionhead"><h2 id="portionName">Cantidad</h2><button class="x" value="cancel">×</button></div><label>Gramos / ml<input id="portionGrams" type="number" min="1" value="100"></label><label>Comida<select id="mealType"><option>Desayuno</option><option>Almuerzo</option><option>Merienda</option><option>Cena</option><option>Colación</option></select></label><button id="portionAdd" class="primary">Agregar al diario</button></form></dialog>
+<dialog id="historyDialog"><form method="dialog" class="dialogbody"><div class="sectionhead"><h2>Historial</h2><button class="x" value="cancel">×</button></div><div id="historyContent"></div></form></dialog>
+<script src="app.js"></script>
+</body></html>

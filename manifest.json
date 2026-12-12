@@ -1,0 +1,17 @@
+{
+  "name": "NutriTrack Argentina",
+  "short_name": "NutriTrack",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0c1411",
+  "theme_color": "#101b17",
+  "lang": "es-AR",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
